@@ -167,8 +167,9 @@ rendering. `--dry-run` validates and prints planned filenames without writing fi
 For a visual variant, prepare a view layer with the relevant collection excluded
 from rendering, then add `--state no_book --view-layer NoBook`. This writes
 `<id>__no_book.jpg` and `manifest__no_book.json`; the flag only names the appearance
-and does not hide objects. The current free-exploration game loads only the default
-manifest. Variant/gameplay selection would be a separate feature.
+and does not hide objects. Existing output images can be compared and packed
+without Blender; see [image diff instructions](image-diffing.md) for standalone
+image comparison and loading compact visual states in the viewer.
 
 ## Checks
 

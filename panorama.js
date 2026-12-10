@@ -1,3 +1,5 @@
+import {composePanorama} from './panorama-states.js';
+
 // Each fragment chooses a direction in a flat equirectangular photograph.
 // The browser loads no scene geometry.
 const VERTEX = `
@@ -17,7 +19,13 @@ uniform float aspect;
 uniform float blend;
 uniform float progress;
 uniform vec3 travel;
+uniform float outlineActive;
+uniform vec2 outlinePoints[4];
 const float PI = 3.141592653589793;
+float edgeDistance(vec2 p, vec2 a, vec2 b) {
+  vec2 edge = b-a;
+  return length(p-a-edge*clamp(dot(p-a,edge)/max(dot(edge,edge),0.000001),0.0,1.0));
+}
 vec2 panoramaUV(vec3 ray) {
   return vec2(fract(0.5 + atan(ray.x, ray.y)/(2.0*PI)), 0.5 + asin(clamp(ray.z,-1.0,1.0))/PI);
 }
@@ -33,6 +41,17 @@ void main() {
   vec4 color = mix(texture2D(previousImage, panoramaUV(leavingRay)),
                    texture2D(currentImage, panoramaUV(arrivingRay)), blend);
   // Sub-pixel, static dithering prevents quantization bands on smooth gray
+  if (outlineActive > 0.5) {
+    vec2 uv = panoramaUV(ray);
+    vec2 p = vec2(uv.x*2.0, 1.0-uv.y);
+    vec2 a = outlinePoints[0]*vec2(2.0,1.0);
+    vec2 b = outlinePoints[1]*vec2(2.0,1.0);
+    vec2 c = outlinePoints[2]*vec2(2.0,1.0);
+    vec2 d = outlinePoints[3]*vec2(2.0,1.0);
+    float distance = min(min(edgeDistance(p,a,b),edgeDistance(p,b,c)),min(edgeDistance(p,c,d),edgeDistance(p,d,a)));
+    float glow = 0.48*exp(-distance*distance/0.000035)+0.72*exp(-distance*distance/0.0000009);
+    color.rgb = mix(color.rgb,vec3(1.0,0.83,0.16),clamp(glow,0.0,0.94));
+  }
   // walls. It never animates or creates screen-wide bright stripes.
   float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
   gl_FragColor = vec4(clamp(color.rgb + noise/255.0, 0.0, 1.0), 1.0);
@@ -117,7 +136,7 @@ export class PanoramaViewer {
     const position = gl.getAttribLocation(program, 'position');
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-    this.uniforms = Object.fromEntries(['currentImage', 'previousImage', 'yaw', 'pitch', 'tanHalfFov', 'aspect', 'blend', 'progress', 'travel']
+    this.uniforms = Object.fromEntries(['currentImage', 'previousImage', 'yaw', 'pitch', 'tanHalfFov', 'aspect', 'blend', 'progress', 'travel', 'outlineActive', 'outlinePoints[0]']
       .map(name => [name, gl.getUniformLocation(program, name)]));
     gl.uniform1i(this.uniforms.currentImage, 0);
     gl.uniform1i(this.uniforms.previousImage, 1);
@@ -137,26 +156,30 @@ export class PanoramaViewer {
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
   }
 
-  async load(url) {
-    if (this.cache.has(url)) {
-      const texture = this.cache.get(url);
-      this.cache.delete(url);
-      this.cache.set(url, texture);
+  setInteractionOutline(points, active) {
+    this.gl.uniform1f(this.uniforms.outlineActive, active ? 1 : 0);
+    this.gl.uniform2fv(this.uniforms['outlinePoints[0]'], points.flat());
+  }
+
+  async load(input) {
+    const asset = typeof input === 'string' ? {file: input, key: input} : input;
+    const {key} = asset;
+    if (this.cache.has(key)) {
+      const texture = this.cache.get(key);
+      this.cache.delete(key);
+      this.cache.set(key, texture);
       return texture;
     }
     // Let an existing download finish rather than requesting the image twice.
-    if (this.prefetches.has(url)) await this.prefetches.get(url);
-    const image = new Image();
-    image.decoding = 'async';
-    image.src = url;
-    try { await image.decode(); }
-    catch { throw new Error('The panorama image could not be loaded. Check your connection and try again.'); }
-    if (image.naturalWidth !== image.naturalHeight * 2) throw new Error('This panorama image is not in the expected 2:1 format.');
+    for (const url of [asset.file, asset.delta?.file].filter(Boolean)) {
+      if (this.prefetches.has(url)) await this.prefetches.get(url);
+    }
+    const image = await composePanorama(asset);
     const gl = this.gl;
     if (gl.isContextLost()) throw new Error('The graphics connection was interrupted. Reload to continue.');
     const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     const source = document.createElement('canvas');
-    source.width = Math.min(image.naturalWidth, maxSize);
+    source.width = Math.min(image.naturalWidth ?? image.width, maxSize);
     source.height = source.width/2;
     const context = source.getContext('2d', {willReadFrequently: true});
     context.drawImage(image, 0, 0, source.width, source.height);
@@ -174,12 +197,13 @@ export class PanoramaViewer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S,
       powerOfTwo(source.width) && powerOfTwo(source.height) ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.cache.set(url, texture);
+    this.cache.set(key, texture);
     return texture;
   }
 
-  preload(urls) {
+  preload(assets) {
     // Warm the HTTP cache, not GPU textures or decoded full-resolution images.
+    const urls = assets.flatMap(asset => typeof asset === 'string' ? [asset] : [asset.file, asset.delta?.file].filter(Boolean));
     for (const url of urls) {
       if (this.cache.has(url) || this.warmed.has(url) || this.prefetches.has(url)) continue;
       const download = fetch(url)

@@ -23,13 +23,28 @@
   <meta name="twitter:image:alt" content="Submarine — Deck Explorer, with a gray submarine passage, circular porthole and pale mint accents.">
   <title>Submarine — Deck Explorer</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="game.js"></script>
+  <link rel="stylesheet" href="style.css?v=paper-glow-2">
+  <script type="module" src="game.js?v=paper-glow-2"></script>
 </head>
 <body>
-  <main id="explorer" aria-label="Submarine panorama explorer" aria-busy="true">
+  <section id="file-launch-help" hidden role="alert">
+    <h1>Start the local game server</h1>
+    <p>This game needs a web server to load its scenes. Run <code>npm run dev</code> in the game folder, then open:</p>
+    <p><a href="http://127.0.0.1:5173/">Play Submarine</a></p>
+  </section>
+  <script>
+    if (window.location.protocol === 'file:') {
+      document.getElementById('file-launch-help').hidden = false;
+      document.documentElement.classList.add('file-launch');
+    }
+  </script>
+  <main id="explorer" data-opening="loading" aria-label="Submarine panorama explorer" aria-busy="true">
     <canvas id="panorama" tabindex="0" aria-label="Panorama. Drag to look around, use arrow keys to snap to the next 90-degree angle, and W A S D or numbered compass directions to move."></canvas>
     <div id="loading-line" aria-hidden="true"></div>
+    <button id="recruitment-paper" class="sr-only" hidden aria-label="Sign the recruitment paperwork">Sign the recruitment paperwork</button>
+    <p id="opening-hint">Drag to look around · Click to explore</p>
+    <div id="opening-vignette" aria-hidden="true" hidden></div>
+    <div id="opening-blackout" aria-hidden="true" hidden></div>
     <header class="topbar">
       <div class="identity">
         <svg class="brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="3" y="8" width="26" height="18" rx="9"/><path d="M13 8V4h6v4M8 17h16M16 12v10"/><circle cx="16" cy="17" r="4"/></svg>

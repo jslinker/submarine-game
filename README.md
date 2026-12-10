@@ -21,6 +21,10 @@ npm run dev
 # Open http://127.0.0.1:5173/
 ```
 
+Keep the server running while playing. Open the HTTP address above instead of
+double-clicking `index.html`; direct `file://` launches cannot load the game's
+JavaScript modules and scene data.
+
 Drag with a mouse or one finger to look. Use +/− to zoom. Click a destination on
 the compass to move. The top of the compass is ahead, the bottom behind; destination
 labels stay upright as routes and compass bearings rotate with your view.
@@ -86,6 +90,52 @@ panorama, and uses subtle dithering to reduce display banding. Only three panora
 textures are retained in GPU memory. Original prototype art folders
 remain in the checkout for reference and are excluded from the new build.
 
+## Compact visual states
+
+Compare two existing images and store only their changed regions, with metadata
+for reconstruction. No Blender process is needed. This works with full
+equirectangular panoramas and the older flat renders in this checkout.
+
+Install Pillow once, then run the image diff (the game has no runtime dependencies):
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r scripts/requirements-assets.txt
+npm run diff:renders -- \
+  --base messhall/messhall_intro.jpg \
+  --compare messhall/messhall_intro_no_book.jpg \
+  --output renders/diffs/no_book \
+  --tolerance 6
+```
+
+`--tolerance` is configurable from 0–255 per RGB channel. Zero (the default)
+compares exactly; six ignores differences up to 6/255. The script reports size
+savings and writes `delta.json`, a lossless patch atlas, and `report.json`.
+Check the reconstructed image with:
+
+```sh
+npm run diff:renders -- \
+  --reconstruct renders/diffs/no_book/delta.json \
+  --output renders/diffs/no_book/reconstructed.png
+```
+
+For existing panorama manifests, the batch command compares every camera and
+registers a complete visual state:
+
+```sh
+npm run pack:state -- --variant path/to/manifest.json --state door_open --tolerance 6
+```
+
+Run `npm run build`, then preview with `?state=door_open`. Unchanged
+cameras reuse the base; the viewer reconstructs patches before spherical drawing.
+If patches plus their metadata cost more than a full image, that camera stores
+the original comparative image. Source files are preserved; only referenced state
+assets are included in the build.
+
+See [image diff instructions](docs/image-diffing.md) for all options, spherical
+metadata, tolerances, and gameplay integration.
+
 GitHub Pages continues to use `.github/workflows/pages.yml` on pushes to `main`.
 All asset paths remain relative for the `/submarine-game/` project path. Pushing `main` runs validation and publishes the current prototype.
 
@@ -95,3 +145,11 @@ All asset paths remain relative for the `/submarine-game/` project path. Pushing
 provides its absolute GitHub Pages URL so social previews work under the project
 path. The build includes it in `dist/assets/`. The built-in imagegen prompt is
 saved in [docs/social-card-prompt.md](docs/social-card-prompt.md).
+# Opening sequence
+
+The game opens at the recruiting desk. Hover over the paperwork for a yellow edge glow and click it (or tab to the paper and press Enter) to begin a roughly eleven-second sequence: a closing vignette,
+irregular cuts between recruitment and the hospital bed, a full blackout, then
+a fade into the map's original submarine starting position and heading.
+Movement stays locked until arrival. Reduced-motion preferences replace the
+flickering cuts with a shorter fade through black. Timing and scene assets live
+in `opening.js`; the build includes both opening panoramas.

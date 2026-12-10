@@ -7,6 +7,8 @@
     "dev": "python3 -m http.server 5173 --bind 127.0.0.1",
     "build": "node scripts/build.mjs",
     "test": "node --test",
-    "render": "python3 scripts/render-panoramas.command"
+    "render": "python3 scripts/render-panoramas.command",
+    "pack:state": "python3 scripts/pack_panorama_state.py",
+    "diff:renders": "python3 scripts/diff_renders.py"
   }
 }

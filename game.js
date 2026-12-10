@@ -1,5 +1,7 @@
-import {PanoramaViewer, transitionFrame} from './panorama.js';
+import {PanoramaViewer, transitionFrame} from './panorama.js?v=paper-glow-2';
 import {chooseStep, clamp, compassOptions, compassPoint, createWorld, normalizeYaw, parseMermaid} from './navigation.js';
+import {panoramaAsset, validatePackedState, validateStateRegistry} from './panorama-states.js';
+import {OPENING_ASSETS, OPENING_FOV, PAPER_UV, openingFrame, paperPosition, isPaperPoint} from './opening.js?v=paper-glow-2';
 
 const $ = id => document.getElementById(id);
 const canvas = $('panorama');
@@ -11,11 +13,97 @@ let viewer, world, locationId, loading = false, retryAction, frame, pointer, tur
 let movementButtons = [];
 let mapPoints;
 let manifestVersion = '';
+let baseManifest, baseManifestText, visualState = null, visualStateURL = null;
+let opening = 'loading', openingStarted, openingTextures, openingScene;
+let hoverPointer;
+
+function updatePaperHover() {
+  let hovered = false;
+  if (opening === 'desk') {
+    if (document.activeElement === $('recruitment-paper')) hovered = true;
+    else if (hoverPointer && !pointer) {
+      const rect = canvas.getBoundingClientRect();
+      hovered = isPaperPoint(view, rect.width / rect.height,
+        2 * (hoverPointer.x - rect.left) / rect.width - 1,
+        1 - 2 * (hoverPointer.y - rect.top) / rect.height);
+    }
+  }
+  canvas.classList.toggle('paper-hover', hovered);
+  viewer?.setInteractionOutline(PAPER_UV, hovered);
+}
+
+async function beginOpening() {
+  if (opening !== 'desk') return;
+  opening = 'preparing';
+  updatePaperHover();
+  $('explorer').dataset.opening = opening;
+  $('error').hidden = true;
+  $('recruitment-paper').hidden = true;
+  setLoading(true);
+  try {
+    const [hospital, submarine] = await Promise.all([
+      viewer.load(new URL(OPENING_ASSETS.hospital, import.meta.url).href),
+      viewer.load(imageURL(world.locations[world.start])),
+    ]);
+    openingTextures.hospital = hospital;
+    openingTextures.submarine = submarine;
+    opening = 'transition';
+    $('explorer').dataset.opening = opening;
+    $('opening-vignette').hidden = false;
+    $('opening-blackout').hidden = false;
+    $('status').textContent = 'The room begins to fade.';
+    turn = null;
+    stopDragging();
+    openingStarted = performance.now();
+    setLoading(false);
+    requestDraw();
+  } catch (error) {
+    opening = 'desk';
+    $('explorer').dataset.opening = opening;
+    setLoading(false);
+    showError(error, beginOpening);
+    requestDraw();
+  }
+}
+
+function updateOpening(now) {
+  if (opening === 'desk') {
+    const point = paperPosition(view, canvas.clientWidth / canvas.clientHeight);
+    $('recruitment-paper').hidden = !point.visible;
+    $('recruitment-paper').style.left = `${point.left}%`;
+    $('recruitment-paper').style.top = `${point.top}%`;
+    updatePaperHover();
+  }
+  if (opening !== 'transition') return;
+  const state = openingFrame(now - openingStarted, viewer.motionPreference.matches);
+  if (state.scene !== openingScene) {
+    openingScene = state.scene;
+    viewer.show(openingTextures[state.scene]);
+    if (state.scene === 'submarine') {
+      look(world.initialYaw, 0, 80);
+    } else {
+      look(0, openingScene === 'hospital' ? -25 : -40, OPENING_FOV);
+    }
+  }
+  $('opening-vignette').style.setProperty('--opening-radius', `${state.radius}%`);
+  $('opening-vignette').hidden = state.scene === 'submarine';
+  $('opening-blackout').style.opacity = state.blackout;
+  if (state.done) {
+    opening = 'complete';
+    delete $('explorer').dataset.opening;
+    $('opening-vignette').hidden = true;
+    $('opening-blackout').hidden = true;
+    $('opening-hint').hidden = true;
+    // The submarine texture is already visible; move sets up the original map UI.
+    move(world.start);
+    canvas.focus({preventScroll: true});
+  } else requestDraw();
+}
+$('recruitment-paper').addEventListener('click', beginOpening);
+for (const event of ['focus', 'blur']) $('recruitment-paper').addEventListener(event, requestDraw);
 
 function imageURL(location) {
-  const url = new URL(location.file, manifestURL);
-  if (manifestVersion) url.searchParams.set('v', manifestVersion);
-  return url.href;
+  return panoramaAsset(location, manifestURL, visualState, visualStateURL, manifestVersion);
 }
 
 function preloadNeighbors() {
@@ -40,6 +128,7 @@ function requestDraw() {
 }
 function draw(now) {
   frame = null;
+  updateOpening(now);
   updateTurn(now);
   if (viewer?.draw(view, now)) requestDraw();
   const headings = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -120,6 +209,7 @@ function buildCompass() {
   }
 }
 async function move(destination) {
+  if (opening !== 'complete') return;
   if (loading || destination === locationId) return;
   if (locationId && !world.locations[locationId].neighbors.includes(destination)) return;
   setLoading(true);
@@ -195,24 +285,37 @@ function snapTurn(yawDirection, pitchDirection) {
   requestDraw();
 }
 canvas.addEventListener('pointerdown', event => {
+  if (opening === 'transition' || opening === 'preparing') return;
   if (event.button !== 0 || pointer) return;
   event.preventDefault();
   updateTurn(performance.now());
   turn = null;
   canvas.focus({preventScroll: true});
-  pointer = {id: event.pointerId, x: event.clientX, y: event.clientY};
+  pointer = {id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, dragged: false};
   canvas.setPointerCapture(event.pointerId);
   canvas.classList.add('dragging');
 });
 canvas.addEventListener('pointermove', event => {
+  hoverPointer = event.pointerType === 'touch' ? null : {x: event.clientX, y: event.clientY};
+  if (opening === 'desk') requestDraw();
   if (pointer?.id !== event.pointerId) return;
+  if (Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY) > 6) pointer.dragged = true;
   const sensitivity = view.fov / canvas.clientWidth * 1.3;
   look(view.yaw - (event.clientX - pointer.x) * sensitivity, view.pitch + (event.clientY - pointer.y) * sensitivity);
   pointer.x = event.clientX;
   pointer.y = event.clientY;
 });
-function stopDragging() { pointer = null; canvas.classList.remove('dragging'); }
-canvas.addEventListener('pointerup', stopDragging);
+canvas.addEventListener('pointerleave', () => { hoverPointer = null; requestDraw(); });
+function stopDragging() { pointer = null; canvas.classList.remove('dragging'); requestDraw(); }
+canvas.addEventListener('pointerup', event => {
+  if (opening === 'desk' && pointer?.id === event.pointerId && !pointer.dragged) {
+    const rect = canvas.getBoundingClientRect();
+    const x = 2 * (event.clientX - rect.left) / rect.width - 1;
+    const y = 1 - 2 * (event.clientY - rect.top) / rect.height;
+    if (isPaperPoint(view, rect.width / rect.height, x, y)) beginOpening();
+  }
+  stopDragging();
+});
 canvas.addEventListener('pointercancel', stopDragging);
 canvas.addEventListener('lostpointercapture', stopDragging);
 window.addEventListener('blur', stopDragging);
@@ -242,6 +345,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 $('retry').onclick = () => retryAction?.();
 document.addEventListener('keydown', event => {
+  if (opening === 'transition' || opening === 'preparing' || opening === 'loading') return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key.toLowerCase();
   const turns = {arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1]};
@@ -249,7 +353,7 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     if (event.repeat) return;
     snapTurn(...turns[key]);
-  } else if (key === 'm') $('map-toggle').click();
+  } else if (key === 'm' && opening === 'complete') $('map-toggle').click();
   else if (key === 'escape' && !$('map-panel').hidden) $('map-toggle').click();
   else if (world && locationId && !loading) {
     if (/^[1-9]$/.test(key)) movementButtons[Number(key) - 1]?.click();
@@ -267,7 +371,49 @@ async function readManifest() {
   // Rerendered files keep their names. Version image URLs with the manifest so
   // preloading cannot bring back pictures from an earlier render pass.
   manifestVersion = response.headers.get('etag') || response.headers.get('last-modified') || String(Date.now());
-  return response.json();
+  baseManifestText = await response.text();
+  return JSON.parse(baseManifestText);
+}
+
+async function readVisualState(name) {
+  if (!name || name === 'default') return {state: null, url: null};
+  const registryURL = new URL('./states.json', manifestURL);
+  const registryResponse = await fetch(registryURL, {cache: 'no-cache'});
+  if (!registryResponse.ok) throw new Error(`No packed visual states are available (${registryResponse.status}).`);
+  const states = validateStateRegistry(await registryResponse.json());
+  if (!Object.hasOwn(states, name)) throw new Error(`Unknown panorama state: ${name}.`);
+  const url = new URL(states[name].file, registryURL);
+  const response = await fetch(url, {cache: 'no-cache'});
+  if (!response.ok) throw new Error(`Could not load state ${name} (${response.status}).`);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(baseManifestText));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return {state: validatePackedState(await response.json(), baseManifest, name, hex), url};
+}
+
+// Gameplay can import this to change the appearance without moving the camera.
+// Each state is a complete appearance relative to the base; states do not stack.
+export async function setVisualState(name = 'default') {
+  if (opening !== 'complete') throw new Error('Wait for the opening scene to finish before changing state.');
+  if (!world || loading) throw new Error('Wait for the current panorama to finish loading before changing state.');
+  setLoading(true);
+  try {
+    const selected = await readVisualState(name);
+    const location = world.locations[locationId];
+    const texture = await viewer.load(panoramaAsset(location, manifestURL, selected.state, selected.url, manifestVersion));
+    // Commit only after loading succeeds, keeping the previous state usable on failure.
+    visualState = selected.state;
+    visualStateURL = selected.url;
+    await viewer.show(texture, location.position, location.position);
+    const url = new URL(window.location.href);
+    if (visualState) url.searchParams.set('state', visualState.state);
+    else url.searchParams.delete('state');
+    history.replaceState(null, '', url);
+    $('status').textContent = `${location.label}. Appearance: ${visualState?.state ?? 'default'}.`;
+    requestDraw();
+    preloadNeighbors();
+  } finally {
+    setLoading(false);
+  }
 }
 async function readMap() {
   const response = await fetch(new URL('./map.mmd', import.meta.url));
@@ -281,11 +427,24 @@ async function boot() {
       readManifest(), readMap(),
     ]);
     world = createWorld(manifest, navigation);
-    view.yaw = world.initialYaw;
+    baseManifest = manifest;
+    const selected = await readVisualState(new URLSearchParams(window.location.search).get('state'));
+    visualState = selected.state;
+    visualStateURL = selected.url;
     buildCompass();
     buildMap();
-    loading = false;
-    await move(world.start);
+    const recruitment = await viewer.load(new URL(OPENING_ASSETS.recruitment, import.meta.url).href);
+    openingTextures = {recruitment};
+    openingScene = 'recruitment';
+    await viewer.show(recruitment);
+    opening = 'desk';
+    $('explorer').dataset.opening = opening;
+    $('location').textContent = 'Recruiting center';
+    document.title = 'Recruiting center — Submarine';
+    $('status').textContent = 'Seated at the recruiting desk. Click to explore.';
+    setLoading(false);
+    look(0, openingScene === 'hospital' ? -25 : -40, OPENING_FOV);
+    viewer.preload([new URL(OPENING_ASSETS.hospital, import.meta.url).href, imageURL(world.locations[world.start])]);
   } catch (error) {
     setLoading(false);
     showError(error);

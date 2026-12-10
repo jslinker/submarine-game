@@ -12,3 +12,16 @@
 @media(max-height:600px){.topbar{top:15px}.bottom-bar{bottom:max(12px,env(safe-area-inset-bottom));gap:8px}.look-hint,.position-info{display:none}#navigation{width:160px;height:160px}.move-button{width:70px;min-height:40px;padding:4px 2px}.move-label{font-size:8px}.move-direction{font-size:6px;letter-spacing:.4px}.move-arrow,.move-arrow svg{width:10px;height:10px}.compass-center{width:38px;height:38px;gap:2px}.compass-center #heading{font-size:6px}.compass-center #compass-needle{width:10px;height:10px}.compass-reset{font-size:4px}#map-panel{max-height:calc(100% - 100px);overflow:auto}#deck-map{height:180px}}
 #explorer[data-moving=true] #loading-line{opacity:0;animation:none}
 @media(prefers-reduced-motion:reduce){#loading-line{animation:none!important}}
+#explorer[data-opening] .topbar,#explorer[data-opening] .bottom-bar,#explorer[data-opening] .zoom-controls,#explorer[data-opening] #map-panel{display:none}
+#opening-hint{position:fixed;left:20px;right:20px;bottom:max(24px,env(safe-area-inset-bottom));text-align:center;font-size:12px;letter-spacing:.3px;text-shadow:0 2px 8px #000;margin:0;pointer-events:none}
+#explorer[data-opening=transition] #opening-hint,#explorer[data-opening=preparing] #opening-hint{display:none}
+#opening-vignette,#opening-blackout{position:fixed;inset:0;pointer-events:none;z-index:5}
+#opening-vignette{background:radial-gradient(ellipse at center,transparent 0%,transparent calc(var(--opening-radius,105%) * .65),#000 var(--opening-radius,105%))}
+#opening-blackout{background:#000;opacity:0}
+#explorer[data-opening=transition] #panorama{cursor:default}
+#error{z-index:10}
+.file-launch #explorer{display:none}
+#file-launch-help{max-width:520px;margin:15vh auto;padding:28px;line-height:1.6}
+#file-launch-help a{color:var(--mint)}
+
+#panorama.paper-hover{cursor:pointer}
