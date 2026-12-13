@@ -16,9 +16,8 @@
 #opening-hint{position:fixed;left:20px;right:20px;bottom:max(24px,env(safe-area-inset-bottom));text-align:center;font-size:12px;letter-spacing:.3px;text-shadow:0 2px 8px #000;margin:0;pointer-events:none}
 #explorer[data-opening=transition] #opening-hint,#explorer[data-opening=preparing] #opening-hint{display:none}
 #opening-vignette,#opening-blackout{position:fixed;inset:0;pointer-events:none;z-index:5}
-#opening-vignette{background:radial-gradient(ellipse at center,transparent 0%,transparent calc(var(--opening-radius,105%) * .65),#000 var(--opening-radius,105%))}
+#opening-vignette{opacity:0;background:radial-gradient(ellipse at center,transparent 0%,transparent calc(var(--opening-radius,150%) * .65),#000 var(--opening-radius,150%))}
 #opening-blackout{background:#000;opacity:0}
-#explorer[data-opening=transition] #panorama{cursor:default}
 #error{z-index:10}
 .file-launch #explorer{display:none}
 #file-launch-help{max-width:520px;margin:15vh auto;padding:28px;line-height:1.6}

@@ -22,9 +22,18 @@ uniform vec3 travel;
 uniform float outlineActive;
 uniform vec2 outlinePoints[4];
 const float PI = 3.141592653589793;
-float edgeDistance(vec2 p, vec2 a, vec2 b) {
-  vec2 edge = b-a;
-  return length(p-a-edge*clamp(dot(p-a,edge)/max(dot(edge,edge),0.000001),0.0,1.0));
+vec3 outlineRay(vec2 uv) {
+  float longitude = (uv.x-0.5)*2.0*PI;
+  float latitude = (0.5-uv.y)*PI;
+  return vec3(sin(longitude)*cos(latitude),cos(longitude)*cos(latitude),sin(latitude));
+}
+float edgeDistance(vec3 p, vec3 a, vec3 b) {
+  vec3 normal = normalize(cross(a,b));
+  vec3 nearest = normalize(p-normal*dot(p,normal));
+  if (dot(cross(a,nearest),normal)>=0.0 && dot(cross(nearest,b),normal)>=0.0) {
+    return asin(clamp(abs(dot(p,normal)),0.0,1.0))/PI;
+  }
+  return acos(clamp(max(dot(p,a),dot(p,b)),-1.0,1.0))/PI;
 }
 vec2 panoramaUV(vec3 ray) {
   return vec2(fract(0.5 + atan(ray.x, ray.y)/(2.0*PI)), 0.5 + asin(clamp(ray.z,-1.0,1.0))/PI);
@@ -42,13 +51,11 @@ void main() {
                    texture2D(currentImage, panoramaUV(arrivingRay)), blend);
   // Sub-pixel, static dithering prevents quantization bands on smooth gray
   if (outlineActive > 0.5) {
-    vec2 uv = panoramaUV(ray);
-    vec2 p = vec2(uv.x*2.0, 1.0-uv.y);
-    vec2 a = outlinePoints[0]*vec2(2.0,1.0);
-    vec2 b = outlinePoints[1]*vec2(2.0,1.0);
-    vec2 c = outlinePoints[2]*vec2(2.0,1.0);
-    vec2 d = outlinePoints[3]*vec2(2.0,1.0);
-    float distance = min(min(edgeDistance(p,a,b),edgeDistance(p,b,c)),min(edgeDistance(p,c,d),edgeDistance(p,d,a)));
+    vec3 a = outlineRay(outlinePoints[0]);
+    vec3 b = outlineRay(outlinePoints[1]);
+    vec3 c = outlineRay(outlinePoints[2]);
+    vec3 d = outlineRay(outlinePoints[3]);
+    float distance = min(min(edgeDistance(ray,a,b),edgeDistance(ray,b,c)),min(edgeDistance(ray,c,d),edgeDistance(ray,d,a)));
     float glow = 0.48*exp(-distance*distance/0.000035)+0.72*exp(-distance*distance/0.0000009);
     color.rgb = mix(color.rgb,vec3(1.0,0.83,0.16),clamp(glow,0.0,0.94));
   }

@@ -145,11 +145,14 @@ All asset paths remain relative for the `/submarine-game/` project path. Pushing
 provides its absolute GitHub Pages URL so social previews work under the project
 path. The build includes it in `dist/assets/`. The built-in imagegen prompt is
 saved in [docs/social-card-prompt.md](docs/social-card-prompt.md).
-# Opening sequence
+## Opening sequence
 
-The game opens at the recruiting desk. Hover over the paperwork for a yellow edge glow and click it (or tab to the paper and press Enter) to begin a roughly eleven-second sequence: a closing vignette,
-irregular cuts between recruitment and the hospital bed, a full blackout, then
-a fade into the map's original submarine starting position and heading.
-Movement stays locked until arrival. Reduced-motion preferences replace the
-flickering cuts with a shorter fade through black. Timing and scene assets live
-in `opening.js`; the build includes both opening panoramas.
+The game opens at the recruiting desk using the original 8192 × 4096 Blender
+panorama. Hover over the paperwork for a yellow edge glow and click it (or tab
+to the paper and press Enter) to begin a roughly eleven-second sequence. A soft
+vignette gradually closes while the whole office slowly fades to black. Players
+can continue looking around by dragging or using arrow keys during the fade.
+After a short full blackout, the original submarine starting position fades in.
+Movement stays locked until arrival. Reduced-motion preferences use a shorter
+full-scene fade without the closing vignette. Timing and scene assets live in
+`opening.js`. The hospital scene is no longer loaded or included in the build.

@@ -1,7 +1,7 @@
-import {PanoramaViewer, transitionFrame} from './panorama.js?v=paper-glow-2';
+import {PanoramaViewer, transitionFrame} from './panorama.js?v=office-fade-1';
 import {chooseStep, clamp, compassOptions, compassPoint, createWorld, normalizeYaw, parseMermaid} from './navigation.js';
 import {panoramaAsset, validatePackedState, validateStateRegistry} from './panorama-states.js';
-import {OPENING_ASSETS, OPENING_FOV, PAPER_UV, openingFrame, paperPosition, isPaperPoint} from './opening.js?v=paper-glow-2';
+import {OPENING_ASSETS, OPENING_FOV, PAPER_UV, openingFrame, paperPosition, isPaperPoint} from './opening.js?v=office-fade-1';
 
 const $ = id => document.getElementById(id);
 const canvas = $('panorama');
@@ -41,14 +41,13 @@ async function beginOpening() {
   $('recruitment-paper').hidden = true;
   setLoading(true);
   try {
-    const [hospital, submarine] = await Promise.all([
-      viewer.load(new URL(OPENING_ASSETS.hospital, import.meta.url).href),
-      viewer.load(imageURL(world.locations[world.start])),
-    ]);
-    openingTextures.hospital = hospital;
+    const submarine = await viewer.load(imageURL(world.locations[world.start]));
     openingTextures.submarine = submarine;
     opening = 'transition';
     $('explorer').dataset.opening = opening;
+    $('opening-vignette').style.opacity = '0';
+    $('opening-vignette').style.setProperty('--opening-radius', '150%');
+    $('opening-blackout').style.opacity = '0';
     $('opening-vignette').hidden = false;
     $('opening-blackout').hidden = false;
     $('status').textContent = 'The room begins to fade.';
@@ -80,12 +79,13 @@ function updateOpening(now) {
     openingScene = state.scene;
     viewer.show(openingTextures[state.scene]);
     if (state.scene === 'submarine') {
+      stopDragging();
+      turn = null;
       look(world.initialYaw, 0, 80);
-    } else {
-      look(0, openingScene === 'hospital' ? -25 : -40, OPENING_FOV);
     }
   }
   $('opening-vignette').style.setProperty('--opening-radius', `${state.radius}%`);
+  $('opening-vignette').style.opacity = state.vignetteOpacity;
   $('opening-vignette').hidden = state.scene === 'submarine';
   $('opening-blackout').style.opacity = state.blackout;
   if (state.done) {
@@ -285,7 +285,7 @@ function snapTurn(yawDirection, pitchDirection) {
   requestDraw();
 }
 canvas.addEventListener('pointerdown', event => {
-  if (opening === 'transition' || opening === 'preparing') return;
+  if (opening === 'loading' || opening === 'preparing' || (opening === 'transition' && openingScene === 'submarine')) return;
   if (event.button !== 0 || pointer) return;
   event.preventDefault();
   updateTurn(performance.now());
@@ -345,7 +345,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 $('retry').onclick = () => retryAction?.();
 document.addEventListener('keydown', event => {
-  if (opening === 'transition' || opening === 'preparing' || opening === 'loading') return;
+  if (opening === 'preparing' || opening === 'loading' || (opening === 'transition' && openingScene === 'submarine')) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key.toLowerCase();
   const turns = {arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1]};
@@ -443,8 +443,8 @@ async function boot() {
     document.title = 'Recruiting center — Submarine';
     $('status').textContent = 'Seated at the recruiting desk. Click to explore.';
     setLoading(false);
-    look(0, openingScene === 'hospital' ? -25 : -40, OPENING_FOV);
-    viewer.preload([new URL(OPENING_ASSETS.hospital, import.meta.url).href, imageURL(world.locations[world.start])]);
+    look(0, -18, OPENING_FOV);
+    viewer.preload([imageURL(world.locations[world.start])]);
   } catch (error) {
     setLoading(false);
     showError(error);
